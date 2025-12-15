@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mini Fortnite – Tilted Towers</title>
+<style>
+body { margin: 0; overflow: hidden; cursor: crosshair; }
+#ui {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  color: white;
+  font-family: Arial;
+  font-size: 18px;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+Health: <span id="health">100</span> |
+Score: <span id="score">0</span>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script>
+/* ---------------- BASIC SETUP ---------------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+/* ---------------- LIGHT ---------------- */
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+sun.position.set(50,100,50);
+scene.add(sun);
+
+/* ---------------- GROUND ---------------- */
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(500,500),
+  new THREE.MeshStandardMaterial({ color:0x2e8b57 })
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+/* ---------------- PLAYER ---------------- */
+function createCharacter(color){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.5,1.2,4,8),
+    new THREE.MeshStandardMaterial({ color })
+  );
+  g.add(body);
+  return g;
+}
+
+const player = createCharacter(0x0000ff);
+player.position.y = 1;
+scene.add(player);
+
+/* ---------------- CAMERA CONTROL ---------------- */
+let yaw = 0, pitch = 0;
+const cameraOffset = new THREE.Vector3(0, 2.5, 6);
+
+document.body.addEventListener("click", () => {
+  document.body.requestPointerLock();
+});
+
+document.addEventListener("mousemove", e => {
+  if (document.pointerLockElement !== document.body) return;
+  yaw -= e.movementX * 0.002;
+  pitch -= e.movementY * 0.002;
+  pitch = Math.max(-1.2, Math.min(0.6, pitch));
+});
+
+/* ---------------- INPUT ---------------- */
+const keys = {};
+document.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+document.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+/* ---------------- JUMPING & PHYSICS ---------------- */
+let velocityY = 0;
+let onGround = true;
+const gravity = -0.015;
+const jumpPower = 0.35;
+
+/* ---------------- ENEMIES ---------------- */
+const enemies = [];
+function spawnEnemy(){
+  const e = createCharacter(0xff0000);
+  e.position.set(Math.random()*80-40,1,Math.random()*80-40);
+  scene.add(e);
+  enemies.push(e);
+}
+setInterval(spawnEnemy,3000);
+
+/* ---------------- GUN (RAYCAST) ---------------- */
+const raycaster = new THREE.Raycaster();
+document.addEventListener("mousedown", () => {
+  raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+  const hits = raycaster.intersectObjects(enemies, true);
+  if (hits.length > 0) {
+    const enemy = hits[0].object.parent;
+    scene.remove(enemy);
+    enemies.splice(enemies.indexOf(enemy),1);
+    score++;
+    scoreEl.textContent = score;
+  }
+});
+
+/* ---------------- STORM ---------------- */
+let stormRadius = 120;
+const storm = new THREE.Mesh(
+  new THREE.RingGeometry(stormRadius-1, stormRadius, 64),
+  new THREE.MeshBasicMaterial({ color:0x8000ff, side:THREE.DoubleSide })
+);
+storm.rotation.x = -Math.PI/2;
+scene.add(storm);
+
+/* ---------------- GAME STATS ---------------- */
+let health = 100;
+let score = 0;
+const healthEl = document.getElementById("health");
+const scoreEl = document.getElementById("score");
+
+/* ---------------- UPDATE LOOP ---------------- */
+function update(){
+  // Movement
+  const speed = 0.15;
+  const forward = new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+  const right = new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+
+  if(keys.w) player.position.add(forward.multiplyScalar(-speed));
+  if(keys.s) player.position.add(forward.multiplyScalar(speed));
+  if(keys.a) player.position.add(right.multiplyScalar(-speed));
+  if(keys.d) player.position.add(right.multiplyScalar(speed));
+
+  // Jump
+  if(keys[" "] && onGround){
+    velocityY = jumpPower;
+    onGround = false;
+  }
+
+  velocityY += gravity;
+  player.position.y += velocityY;
+  if(player.position.y <= 1){
+    player.position.y = 1;
+    velocityY = 0;
+    onGround = true;
+  }
+
+  // Camera rotation
+  player.rotation.y = yaw;
+  camera.position.copy(player.position)
+    .add(new THREE.Vector3(
+      Math.sin(yaw)*cameraOffset.z,
+      cameraOffset.y + pitch*3,
+      Math.cos(yaw)*cameraOffset.z
+    ));
+  camera.lookAt(player.position.x, player.position.y+1.5, player.position.z);
+
+  // Enemy AI
+  enemies.forEach(e=>{
+    const dir = player.position.clone().sub(e.position).normalize();
+    e.position.add(dir.multiplyScalar(0.03));
+  });
+
+  // Storm
+  stormRadius -= 0.01;
+  storm.geometry.dispose();
+  storm.geometry = new THREE.RingGeometry(stormRadius-1, stormRadius, 64);
+
+  if(player.position.length() > stormRadius){
+    health -= 0.05;
+    healthEl.textContent = Math.floor(health);
+    if(health <= 0){
+      alert("You died in the storm! Score: " + score);
+      location.reload();
+    }
+  }
+}
+
+/* ---------------- RENDER ---------------- */
+function animate(){
+  requestAnimationFrame(animate);
+  update();
+  renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener("resize",()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
